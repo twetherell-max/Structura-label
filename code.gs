@@ -111,8 +111,107 @@ function deleteSharingLabel(labelName) {
  */
 function createAppFolder(folderName) {
   try {
+    const name = folderName && folderName.toString().trim() ? folderName.toString().trim() : 'Structura Folder';
     const resource = {
-      name: folderName,
+      name: name,
       mimeType: 'application/vnd.google-apps.folder'
     };
-    // Requires DriveService
+    // Use the lightweight Drive REST helper to create the folder.
+    const created = DriveService.request_('post', 'files?fields=id,name', resource);
+    if (created && created.id) {
+      return { success: true, folderId: created.id, message: 'Folder created.' };
+    }
+    throw new Error('Unexpected response creating folder');
+
+  } catch (e) {
+    return { success: false, message: e && e.message ? e.message : String(e) };
+  }
+}
+
+/**
+ * Returns the script property value for the Google Picker API key.
+ * Falls back to an empty string if not configured.
+ */
+function getPickerDeveloperKey() {
+  const props = PropertiesService.getScriptProperties();
+  return props.getProperty('GOOGLE_PICKER_API_KEY') || '';
+}
+
+/**
+ * Returns the script property value for the Google Cloud project number used by Picker.
+ */
+function getProjectNumber() {
+  const props = PropertiesService.getScriptProperties();
+  return props.getProperty('GOOGLE_PROJECT_NUMBER') || '';
+}
+
+/**
+ * Returns the OAuth token for the current user/session so client-side Picker can use it.
+ */
+function getOAuthToken() {
+  return ScriptApp.getOAuthToken();
+}
+
+/**
+ * Applies the sharing (adds editors) and moves the current document into the
+ * configured folder for the given label name.
+ * @param {string} labelName
+ */
+function updateDocumentSharingAndPlacement(labelName) {
+  if (!labelName) throw new Error('Label name is required.');
+
+  const labels = getSharingLabels();
+  const label = labels.find(l => l.name === labelName);
+  if (!label) throw new Error('Label "' + labelName + '" not found.');
+
+  const doc = DocumentApp.getActiveDocument();
+  if (!doc) throw new Error('No active document.');
+  const docId = doc.getId();
+
+  // Add editors if present
+  if (label.emails) {
+    const emails = label.emails.split(',').map(e => e.trim()).filter(Boolean);
+    emails.forEach(function (email) {
+      try {
+        doc.addEditor(email);
+      } catch (e) {
+        // continue but report the error
+        Logger.log('Failed adding editor ' + email + ': ' + e.message);
+      }
+    });
+  }
+
+  // Determine folderId: support either `folderId` or `folderLink` formats
+  let folderId = null;
+  if (label.folderId) folderId = label.folderId;
+  if (!folderId && label.folderLink) {
+    const m = String(label.folderLink).match(/folders\/([a-zA-Z0-9_-]+)|drive\/folders\/([a-zA-Z0-9_-]+)/);
+    if (m) folderId = m[1] || m[2];
+  }
+
+  try {
+    if (folderId && folderId !== 'root') {
+      const meta = DriveService.getFileMetadata(docId);
+      const parents = meta && meta.parents ? meta.parents : [];
+      if (!parents.includes(folderId)) {
+        // add new parent
+        DriveService.addParents(docId, [folderId]);
+        // remove old parents (except when empty)
+        const toRemove = parents.filter(p => p !== folderId);
+        if (toRemove.length) DriveService.removeParents(docId, toRemove);
+      }
+    }
+  } catch (e) {
+    Logger.log('Error moving document: ' + e.message);
+    // don't fail the whole operation for placement issues
+  }
+
+  return { success: true, message: 'Sharing and placement applied.' };
+}
+
+/**
+ * Optional entrypoint for Workspace Add-on CardService to open the sidebar.
+ */
+function showLabelManagerFromCard() {
+  showLabelManager();
+}
