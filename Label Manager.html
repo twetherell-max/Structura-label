@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <base target="_top">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f7f7f7;
+    }
+
+    .card {
+      background-color: #ffffff;
+      border-radius: 0.5rem;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+      padding: 1rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .btn-primary {
+      background-color: #4f46e5;
+      color: white;
+      border: none;
+      padding: 0.5rem 1rem;
+      border-radius: 0.375rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+      width: 100%;
+    }
+
+    .btn-primary:hover {
+      background-color: #4338ca;
+    }
+
+    .btn-secondary {
+      background-color: #e5e7eb;
+      color: #1f2937;
+      border: 1px solid #d1d5db;
+      padding: 0.375rem 0.75rem;
+      border-radius: 0.375rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+
+    .btn-secondary:hover {
+      background-color: #d1d5db;
+    }
+
+    .status-bar {
+      padding: 0.5rem;
+      border-radius: 0.375rem;
+      margin-top: 1rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+
+    .status-default {
+      background-color: #f3f4f6;
+      color: #4b5563;
+    }
+
+    .status-error {
+      background-color: #fee2e2;
+      color: #ef4444;
+    }
+
+    .section-title {
+      font-size: 1rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+      color: #1f2937;
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 0.25rem;
+    }
+  </style>
+
+  <script src="https://apis.google.com/js/api.js"></script>
+  <script>
+    // Define all functions in the HEAD before the body loads
+    // This ensures they're available when onclick attributes are parsed
+
+    // --- GLOBAL VARIABLES ---
+    var statusDiv;
+
+    var projectNumber = null;
+    var oauthToken = null;
+    var developerKey = null;
+    var pickerApiLoaded = false;
+
+    // --- PICKER FUNCTIONS ---
+    function loadPickerApi() {
+      gapi.load('picker', { 'callback': onPickerApiLoad });
+      google.script.run.withSuccessHandler(function (token) { oauthToken = token; }).getOAuthToken();
+      google.script.run.withSuccessHandler(function (key) { developerKey = key; }).getPickerDeveloperKey();
+      google.script.run.withSuccessHandler(function (num) { projectNumber = num; }).getProjectNumber();
+    }
+
+    function onPickerApiLoad() {
+      pickerApiLoaded = true;
+    }
+
+    function openFolderPicker() {
+      if (!pickerApiLoaded) {
+        showStatus('ERROR: Google Picker API is still loading. Please try again in a moment.', 'error');
+        return;
+      }
+      if (!oauthToken) {
+        showStatus('ERROR: Missing OAuth Token. Try closing and reopening the sidebar.', 'error');
+        return;
+      }
+      if (!developerKey || developerKey.trim() === '' || developerKey.trim() === 'YOUR_ACTUAL_DEVELOPER_KEY_HERE') {
+        showStatus('ERROR: Missing Developer Key. Please configure GOOGLE_PICKER_API_KEY in script properties.', 'error');
+        return;
+      }
+
+      var cleanKey = developerKey.trim();
+      var cleanProjectNum = projectNumber ? projectNumber.trim() : null;
+      showStatus('Opening Picker... (Key: ' + cleanKey.substring(0, 5) + '...)', 'default');
+
+      var view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(true)
+        .setMimeTypes('application/vnd.google-apps.folder');
+
+      var builder = new google.picker.PickerBuilder()
+        .enableFeature(google.picker.Feature.NAV_HIDDEN)
+        .setOAuthToken(oauthToken)
+        .setDeveloperKey(cleanKey)
+        .addView(view)
+        .setCallback(pickerCallback);
+
+      if (cleanProjectNum) builder.setAppId(cleanProjectNum);
+
+      // Attempt standard origin but fallback gracefully if issues arise.
+      builder.setOrigin(google.script.host.origin);
+
+      var picker = builder.build();
+      picker.setVisible(true);
+    }
+
+    function pickerCallback(data) {
+      if (data.action == google.picker.Action.PICKED && data.docs.length > 0) {
+        var folderId = data.docs[0].id;
+        document.getElementById('folderSelect').value = folderId;
+        showStatus('✓ Folder selected from Picker!', 'default');
+      }
+    }
+
+    // --- SERVER RESPONSE HANDLERS ---
+    function handleServerResponse(response) {
+      if (response && response.success === false) {
+        showStatus('ERROR: ' + response.message, 'error');
+      } else if (response && response.message) {
+        showStatus('SUCCESS: ' + response.message, 'default');
+      } else {
+        showStatus('Command executed successfully!', 'default');
+      }
+      resetButtons();
+    }
+
+    function handleServerError(error) {
+      showStatus('SERVER ERROR: ' + error.message, 'error');
+      resetButtons();
+    }
+
+    // --- UI & BUTTON CONTROLS ---
+    function disableButtons() {
+      document.querySelectorAll('button').forEach(function (btn) { btn.disabled = true; });
+      document.querySelectorAll('input, select, textarea').forEach(function (input) { input.disabled = true; });
+    }
+
+    function resetButtons() {
+      document.querySelectorAll('button').forEach(function (btn) { btn.disabled = false; });
+      document.querySelectorAll('input, select, textarea').forEach(function (input) { input.disabled = false; });
+    }
+
+    function showStatus(message, type) {
+      if (statusDiv) {
+        statusDiv.textContent = message;
+        statusDiv.className = 'status-bar ' + (type === 'error' ? 'status-error' : 'status-default');
+      } else {
+        console.warn('statusDiv not yet initialized:', message);
+      }
+    }
+
+    // --- CUSTOM LABEL & SHARING ---
+    function runSharingAndPlacement() {
+      var select = document.getElementById('sharingLabel');
+      var labelName = select.value;
+
+      if (!labelName) {
+        showStatus('ERROR: Please select a label from the dropdown.', 'error');
+        return;
+      }
+
+      disableButtons();
+      showStatus('Applying label "' + labelName + '"...', 'default');
+      console.log('Calling updateDocumentSharingAndPlacement:', labelName);
+
+      try {
+        google.script.run
+          .withSuccessHandler(handleServerResponse)
+          .withFailureHandler(handleServerError)
+          .updateDocumentSharingAndPlacement(labelName);
+      } catch (e) {
+        console.error('Error calling backend:', e);
+        showStatus('ERROR: ' + e.message, 'error');
+        resetButtons();
+      }
+    }
+
+    function loadSharingLabels() {
+      console.log('Loading sharing labels...');
+      try {
+        google.script.run
+          .withSuccessHandler(populateSharingLabelsDropdown)
+          .withFailureHandler(handleServerError)
+          .getSharingLabels();
+      } catch (e) {
+        console.error('Error loading labels:', e);
+        showStatus('ERROR: Could not load labels. ' + e.message, 'error');
+      }
+    }
+
+    function populateSharingLabelsDropdown(labels) {
+      var select = document.getElementById('sharingLabel');
+      select.innerHTML = '';
+
+      if (!labels || labels.length === 0) {
+        select.innerHTML = '<option value="" disabled selected>No custom labels found</option>';
+      } else {
+        select.innerHTML = '<option value="" disabled selected>Choose a custom label...</option>';
+        labels.forEach(function (label) {
+          var option = document.createElement('option');
+          option.value = label.name;
+          option.textContent = label.name;
+          select.appendChild(option);
+        });
+      }
+    }
+
+    function loadFolders(parentId) {
+      if (typeof parentId === 'undefined') parentId = 'root';
+      // Folder browsing disabled with drive.file scope
+      // Users must manually enter folder IDs
+      console.log('Folder browsing is not available with drive.file scope');
+      showStatus('Note: Enter folder IDs directly. Folder browsing requires additional permissions.', 'default');
+    }
+
+    function populateFolderDropdown(folders) {
+      // Not used with drive.file scope
+      console.log('Folder population disabled with drive.file scope');
+    }
+
+    function createFolderForLabel() {
+      var name = document.getElementById('labelName').value.trim() || 'Structura Folder';
+      showStatus('Creating new folder "' + name + '" in My Drive...', 'default');
+      disableButtons();
+
+      try {
+        google.script.run
+          .withSuccessHandler(function (response) {
+            if (response && response.success) {
+              document.getElementById('folderSelect').value = response.folderId;
+              showStatus('✓ Folder created! ID entered automatically.', 'default');
+            } else {
+              showStatus('ERROR creating folder: ' + (response.message || 'Unknown error'), 'error');
+            }
+            resetButtons();
+          })
+          .withFailureHandler(function (error) {
+            console.error('Create folder error:', error);
+            showStatus('ERROR: ' + (error.message || 'Failed to create folder'), 'error');
+            resetButtons();
+          })
+          .createAppFolder(name);
+      } catch (e) {
+        console.error('Exception calling createAppFolder:', e);
+        showStatus('ERROR: ' + e.message, 'error');
+        resetButtons();
+      }
+    }
+
+    function saveLabel() {
+      var name = document.getElementById('labelName').value.trim();
+      var folderId = document.getElementById('folderSelect').value.trim();
+      var emails = document.getElementById('labelEmails').value.trim();
+
+      // Validate that all required fields are filled
+      if (!name) {
+        showStatus('ERROR: Label name is required.', 'error');
+        return;
+      }
+      if (!folderId) {
+        showStatus('ERROR: Please enter a folder ID or "root" for My Drive.', 'error');
+        return;
+      }
+
+      // Validate folder ID format
+      if (folderId !== 'root' && !/^[a-zA-Z0-9_-]+$/.test(folderId)) {
+        showStatus('ERROR: Invalid folder ID format. Use "root" or a valid Google Drive folder ID.', 'error');
+        return;
+      }
+
+      // Construct folder link from folder ID
+      // Handle special case of "root" (My Drive)
+      var folderLink = folderId === 'root'
+        ? 'https://drive.google.com/drive/my-drive'
+        : 'https://drive.google.com/drive/folders/' + folderId;
+
+      disableButtons();
+      showStatus('Saving label "' + name + '"...', 'default');
+
+      // Call backend with proper error handling
+      console.log('Calling saveSharingLabel:', { name: name, folderLink: folderLink, emails: emails ? 'set' : 'empty' });
+      try {
+        google.script.run
+          .withSuccessHandler(function (response) {
+            console.log('Save label response:', response);
+            if (response && response.success) {
+              showStatus('✓ Label saved successfully!', 'default');
+              resetLabelForm(false);
+              loadSharingLabels();
+            } else {
+              handleServerResponse(response);
+            }
+            resetButtons();
+          })
+          .withFailureHandler(function (error) {
+            console.error('Save label error:', error);
+            showStatus('ERROR: ' + (error.message || 'Failed to save label'), 'error');
+            resetButtons();
+          })
+          .saveSharingLabel({ name: name, folderLink: folderLink, emails: emails });
+      } catch (e) {
+        console.error('Exception calling saveSharingLabel:', e);
+        showStatus('ERROR: ' + e.message, 'error');
+        resetButtons();
+      }
+    }
+
+    function deleteLabelByName() {
+      var name = document.getElementById('labelName').value.trim();
+
+      if (!name) {
+        showStatus('ERROR: Please enter a label name to delete.', 'error');
+        return;
+      }
+
+      if (!confirm('Are you sure you want to delete the label "' + name + '"?')) {
+        return;
+      }
+
+      disableButtons();
+      showStatus('Deleting label "' + name + '"...', 'default');
+      console.log('Calling deleteSharingLabel:', name);
+
+      try {
+        google.script.run
+          .withSuccessHandler(function (response) {
+            console.log('Delete label response:', response);
+            if (response && response.success) {
+              showStatus('✓ Label deleted successfully!', 'default');
+              resetLabelForm(false);
+              loadSharingLabels();
+            } else {
+              handleServerResponse(response);
+            }
+            resetButtons();
+          })
+          .withFailureHandler(function (error) {
+            console.error('Delete label error:', error);
+            showStatus('ERROR: ' + (error.message || 'Failed to delete label'), 'error');
+            resetButtons();
+          })
+          .deleteSharingLabel(name);
+      } catch (e) {
+        console.error('Exception calling deleteSharingLabel:', e);
+        showStatus('ERROR: ' + e.message, 'error');
+        resetButtons();
+      }
+    }
+
+    function resetLabelForm(showMessage) {
+      if (typeof showMessage === 'undefined') showMessage = true;
+      document.getElementById('labelName').value = '';
+      document.getElementById('folderLink').value = '';
+      document.getElementById('labelEmails').value = '';
+      // Reset folder ID input to empty
+      document.getElementById('folderSelect').value = '';
+      if (showMessage) {
+        showStatus('ERROR: Google Picker API not loaded or authentication failed.', 'error');
+      }
+    }
+
+    // Picker callback function
+    function pickerCallback(data) {
+      if (data[google.picker.Response.ACTION] == google.picker.Action.PICKED) {
+        var doc = data[google.picker.Response.DOCUMENTS][0];
+        var folderId = doc.id;
+        document.getElementById('folderSelect').value = folderId;
+        showStatus('Folder selected: ' + doc.name, 'default');
+      }
+    }
+
+    // --- INITIALIZATION ---
+    document.addEventListener('DOMContentLoaded', function () {
+      statusDiv = document.getElementById('statusMessage');
+      console.log('Label Manager initialized (drive.file scope)');
+      try {
+        loadSharingLabels();
+        loadPickerApi();
+      } catch (e) {
+        console.error('Initialization error:', e);
+        showStatus('ERROR: Failed to initialize. ' + e.message, 'error');
+      }
+    });
+  </script>
+</head>
+
+<body class="p-4">
+
+  <!-- SHARE AND FILE -->
+  <div class="card">
+    <div class="section-title">Share & File Document</div>
+    <div class="mb-2">
+      <label for="sharingLabel" class="block text-sm font-medium text-gray-700">Select Custom Label:</label>
+      <select id="sharingLabel"
+        class="w-full border border-gray-300 rounded-md p-2 text-sm focus:ring-indigo-500 focus:border-indigo-500">
+        <!-- Options will be dynamically loaded -->
+      </select>
+    </div>
+    <div class="flex items-center space-x-2">
+      <button class="btn-primary w-full" onclick="runSharingAndPlacement()">Apply & Move</button>
+      <button class="btn-secondary p-2" title="Refresh Labels" onclick="loadSharingLabels()">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+          <path
+            d="M2 10a8 8 0 0113.657-5.657l.707-.707A1 1 0 0118 4v4a1 1 0 01-1 1h-4a1 1 0 01-.707-1.707l1.3-1.3A6 6 0 004 10a1 1 0 11-2 0zm16 0a1 1 0 112 0 8 8 0 01-13.657 5.657l-.707.707A1 1 0 014 16v-4a1 1 0 011-1h4a1 1 0 01.707 1.707l-1.3 1.3A6 6 0 0016 10z" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="card mt-4">
+    <div class="section-title">Create or Update Label</div>
+    <div class="grid gap-3">
+      <div>
+        <label for="labelName" class="block text-xs font-medium text-gray-700">Label Name</label>
+        <input id="labelName" type="text" class="w-full border border-gray-300 rounded-md p-2 text-sm"
+          placeholder="e.g., Varsity" />
+      </div>
+      <div>
+        <label for="folderSelect" class="block text-xs font-medium text-gray-700">Google Drive Folder ID</label>
+        <div class="flex flex-col gap-2">
+          <input id="folderSelect" type="text" class="w-full border border-gray-300 rounded-md p-2 text-sm"
+            placeholder="Paste folder ID or 'root' for My Drive" />
+          <div class="flex items-center justify-between">
+            <p class="text-xs text-gray-500 max-w-[70%]">
+              <strong>Note:</strong> Due to security restrictions, only folder IDs you've created or accessed with this
+              app are supported.
+              Copy folder ID from the Drive URL: <code class="bg-gray-100 px-1">...drive/folders/{ID}</code>
+            </p>
+            <div class="flex flex-col gap-1">
+              <button type="button" class="btn-primary text-xs px-2 py-1 h-auto" onclick="openFolderPicker()">Browse
+                Drive</button>
+              <button type="button" class="btn-secondary text-xs px-2 py-1 h-auto"
+                onclick="createFolderForLabel()">Create Folder</button>
+            </div>
+          </div>
+        </div>
+        <input id="folderLink" type="hidden" />
+      </div>
+      <div>
+        <label for="labelEmails" class="block text-xs font-medium text-gray-700">Editors (comma-separated)</label>
+        <textarea id="labelEmails" class="w-full border border-gray-300 rounded-md p-2 text-sm" rows="2"
+          placeholder="coach@example.com, partner@example.com"></textarea>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 mt-3">
+      <button class="btn-primary flex-1" onclick="saveLabel()">Save Label</button>
+      <button class="btn-secondary" onclick="resetLabelForm()">Clear</button>
+      <button class="btn-secondary bg-red-100 text-red-700 hover:bg-red-200"
+        onclick="deleteLabelByName()">Delete</button>
+    </div>
+  </div>
+
+  <div id="statusMessage" class="status-bar status-default">Ready.</div>
+
+</body>
+
+</html>

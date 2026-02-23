@@ -1,0 +1,31 @@
+{
+  "timeZone": "America/New_York",
+  "dependencies": {},
+  "exceptionLogging": "STACKDRIVER",
+  "runtimeVersion": "V8",
+ "oauthScopes": [
+  "https://www.googleapis.com/auth/documents.currentonly", 
+  "https://www.googleapis.com/auth/drive.file",
+  "https://www.googleapis.com/auth/script.external_request",
+  "https://www.googleapis.com/auth/script.container.ui"
+]
+],
+  "addOns": {
+    "common": {
+      "name": "Structura Tools",
+      "logoUrl": "https://drive.google.com/uc?export=view&id=1vvzS5P8SzlIZWVP9NfxaPTenph8xPVmn",
+      "layoutProperties": {
+        "primaryColor": "#4285f4"
+      },
+      "homepageTrigger": {
+        "runFunction": "onHomepage",
+        "enabled": true
+      }
+    },
+    "docs": {
+      "homepageTrigger": {
+        "runFunction": "onHomepage"
+      }
+    }
+  }
+}

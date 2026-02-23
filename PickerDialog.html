@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+  </head>
+  <body>
+    <div id="picker-div"></div>
+    <script>
+      function showPicker() {
+        var token = google.script.run.withSuccessHandler(handleToken).getOAuthToken();
+      }
+      
+      function handleToken(token) {
+        var picker = new google.picker.PickerBuilder()
+            .setOAuthToken(token)
+            .setDeveloperKey('YOUR_ACTUAL_DEVELOPER_KEY_HERE') // Replace with your actual developer key
+            .setCallback(pickerCallback)
+            .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+            .addView(google.picker.ViewId.DOCS)
+            .build();
+        picker.setVisible(true);
+      }
+      
+      function pickerCallback(data) {
+        if (data.action == google.picker.Action.PICKED) {
+          var files = data.docs.map(function(doc) {
+            return doc.id;
+          });
+          google.script.run.processSelectedFiles(files);
+          google.script.host.close();
+        } else if (data.action == google.picker.Action.CANCEL) {
+          google.script.host.close();
+        }
+      }
+      
+      google.script.run.withSuccessHandler(showPicker).getOAuthToken();
+    </script>
+  </body>
+</html>
