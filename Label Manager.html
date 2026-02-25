@@ -226,7 +226,9 @@
       }
     }
 
+    // Cache labels and populate dropdown. Selecting a label will populate the form.
     function populateSharingLabelsDropdown(labels) {
+      window._labelsCache = labels || [];
       var select = document.getElementById('sharingLabel');
       select.innerHTML = '';
 
@@ -241,6 +243,20 @@
           select.appendChild(option);
         });
       }
+    }
+
+    function onSharingLabelChange() {
+      var sel = document.getElementById('sharingLabel');
+      var name = sel.value;
+      if (!name || !window._labelsCache) return;
+      var label = window._labelsCache.find(function (l) { return l.name === name; });
+      if (!label) return;
+      document.getElementById('labelName').value = label.name || '';
+      document.getElementById('folderSelect').value = label.folderId || (label.folderLink ? (label.folderLink === 'root' ? 'root' : (String(label.folderLink).match(/folders\/(.+)$/) ? (String(label.folderLink).match(/folders\/(.+)$/)[1]) : '')) : '');
+      document.getElementById('labelEmails').value = label.emails || '';
+      document.getElementById('fontFamily').value = label.fontFamily || '';
+      document.getElementById('fontSize').value = label.fontSize || '';
+      showStatus('Loaded label "' + label.name + '" into form.', 'default');
     }
 
     function loadFolders(parentId) {
@@ -288,7 +304,10 @@
     function saveLabel() {
       var name = document.getElementById('labelName').value.trim();
       var folderId = document.getElementById('folderSelect').value.trim();
+      var folderLink = folderId === 'root' ? 'root' : ('https://drive.google.com/drive/folders/' + folderId);
       var emails = document.getElementById('labelEmails').value.trim();
+      var fontFamily = document.getElementById('fontFamily').value.trim();
+      var fontSize = document.getElementById('fontSize').value.trim();
 
       // Validate that all required fields are filled
       if (!name) {
@@ -306,17 +325,11 @@
         return;
       }
 
-      // Construct folder link from folder ID
-      // Handle special case of "root" (My Drive)
-      var folderLink = folderId === 'root'
-        ? 'https://drive.google.com/drive/my-drive'
-        : 'https://drive.google.com/drive/folders/' + folderId;
-
       disableButtons();
       showStatus('Saving label "' + name + '"...', 'default');
 
-      // Call backend with proper error handling
-      console.log('Calling saveSharingLabel:', { name: name, folderLink: folderLink, emails: emails ? 'set' : 'empty' });
+      // Call backend with proper error handling. Send both folderId and folderLink and formatting info.
+      console.log('Calling saveSharingLabel:', { name: name, folderId: folderId, folderLink: folderLink, emails: emails ? 'set' : 'empty', fontFamily: fontFamily, fontSize: fontSize });
       try {
         google.script.run
           .withSuccessHandler(function (response) {
@@ -335,7 +348,7 @@
             showStatus('ERROR: ' + (error.message || 'Failed to save label'), 'error');
             resetButtons();
           })
-          .saveSharingLabel({ name: name, folderLink: folderLink, emails: emails });
+          .saveSharingLabel({ name: name, folderId: folderId, folderLink: folderLink, emails: emails, fontFamily: fontFamily, fontSize: fontSize });
       } catch (e) {
         console.error('Exception calling saveSharingLabel:', e);
         showStatus('ERROR: ' + e.message, 'error');
@@ -392,8 +405,10 @@
       document.getElementById('labelEmails').value = '';
       // Reset folder ID input to empty
       document.getElementById('folderSelect').value = '';
+      document.getElementById('fontFamily').value = '';
+      document.getElementById('fontSize').value = '';
       if (showMessage) {
-        showStatus('ERROR: Google Picker API not loaded or authentication failed.', 'error');
+        showStatus('Form cleared.', 'default');
       }
     }
 
@@ -429,7 +444,7 @@
     <div class="section-title">Share & File Document</div>
     <div class="mb-2">
       <label for="sharingLabel" class="block text-sm font-medium text-gray-700">Select Custom Label:</label>
-      <select id="sharingLabel"
+      <select id="sharingLabel" onchange="onSharingLabelChange()"
         class="w-full border border-gray-300 rounded-md p-2 text-sm focus:ring-indigo-500 focus:border-indigo-500">
         <!-- Options will be dynamically loaded -->
       </select>
@@ -478,6 +493,18 @@
         <label for="labelEmails" class="block text-xs font-medium text-gray-700">Editors (comma-separated)</label>
         <textarea id="labelEmails" class="w-full border border-gray-300 rounded-md p-2 text-sm" rows="2"
           placeholder="coach@example.com, partner@example.com"></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="fontFamily" class="block text-xs font-medium text-gray-700">Font Family</label>
+          <input id="fontFamily" type="text" class="w-full border border-gray-300 rounded-md p-2 text-sm"
+            placeholder="e.g., Arial, Roboto" />
+        </div>
+        <div>
+          <label for="fontSize" class="block text-xs font-medium text-gray-700">Font Size (pt)</label>
+          <input id="fontSize" type="number" min="1" class="w-full border border-gray-300 rounded-md p-2 text-sm"
+            placeholder="e.g., 11" />
+        </div>
       </div>
     </div>
     <div class="flex items-center gap-2 mt-3">

@@ -52,8 +52,20 @@ function getSharingLabels() {
  */
 function saveSharingLabel(labelData) {
   const name = labelData.name ? labelData.name.trim() : '';
-  const folderId = labelData.folderId ? labelData.folderId.trim() : '';
+  // Accept either a direct folderId or a folderLink (URL containing the ID)
+  let folderId = labelData.folderId ? labelData.folderId.trim() : '';
+  const folderLink = labelData.folderLink ? labelData.folderLink.trim() : '';
+  if (!folderId && folderLink) {
+    if (folderLink === 'root') {
+      folderId = 'root';
+    } else {
+      const m = String(folderLink).match(/folders\/([a-zA-Z0-9_-]+)|drive\/folders\/([a-zA-Z0-9_-]+)/);
+      if (m) folderId = m[1] || m[2] || '';
+    }
+  }
   const emails = labelData.emails ? labelData.emails.trim() : '';
+  const fontFamily = labelData.fontFamily ? labelData.fontFamily.trim() : '';
+  const fontSize = labelData.fontSize ? String(labelData.fontSize).trim() : '';
 
   if (!name) {
     throw new Error('Label name is required.');
@@ -65,7 +77,10 @@ function saveSharingLabel(labelData) {
   const finalLabel = {
     name: name,
     folderId: folderId,
-    emails: emails
+    folderLink: folderLink || '',
+    emails: emails,
+    fontFamily: fontFamily,
+    fontSize: fontSize
   };
 
   const labels = getSharingLabels();
@@ -100,7 +115,23 @@ function deleteSharingLabel(labelName) {
 
   const userProperties = PropertiesService.getUserProperties();
   userProperties.setProperty('SHARING_LABELS', JSON.stringify(labels));
-  return { success: true, message: `Label "${labelName}" deleted.` };
+    // Apply basic document formatting if provided on the label
+    try {
+      const formatAttrs = {};
+      if (label.fontFamily) formatAttrs[DocumentApp.Attribute.FONT_FAMILY] = label.fontFamily;
+      if (label.fontSize) {
+        const size = Number(label.fontSize);
+        if (!isNaN(size) && size > 0) formatAttrs[DocumentApp.Attribute.FONT_SIZE] = size;
+      }
+      if (Object.keys(formatAttrs).length) {
+        const body = DocumentApp.getActiveDocument().getBody();
+        body.setAttributes(formatAttrs);
+      }
+    } catch (e) {
+      Logger.log('Error applying formatting from label: ' + e.message);
+    }
+
+    return { success: true, message: 'Sharing, placement and formatting applied.' };
 }
 
 /**
