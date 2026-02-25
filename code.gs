@@ -177,6 +177,25 @@ function getProjectNumber() {
 }
 
 /**
+ * Helper to set the Picker API key and project number into script properties.
+ * Intended to be run from the Apps Script editor (or via clasp) by the developer.
+ * @param {string} apiKey The API key for Google Picker.
+ * @param {string=} projectNumber Optional numeric project number (App ID) for Picker.
+ * @returns {Object} Success status.
+ */
+function setPickerProps(apiKey, projectNumber) {
+  if (!apiKey || String(apiKey).trim() === '') {
+    throw new Error('API key is required.');
+  }
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('GOOGLE_PICKER_API_KEY', String(apiKey).trim());
+  if (projectNumber && String(projectNumber).trim() !== '') {
+    props.setProperty('GOOGLE_PROJECT_NUMBER', String(projectNumber).trim());
+  }
+  return { success: true, message: 'Picker properties set.' };
+}
+
+/**
  * Returns the OAuth token for the current user/session so client-side Picker can use it.
  */
 function getOAuthToken() {
