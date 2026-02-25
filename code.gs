@@ -17,7 +17,7 @@ function onOpen(e) {
  */
 function showLabelManager() {
   try {
-    const html = HtmlService.createTemplateFromFile('LabelManager')
+    const html = HtmlService.createTemplateFromFile('Label Manager')
         .evaluate()
         .setTitle('Label Manager');
     DocumentApp.getUi().showSidebar(html);
